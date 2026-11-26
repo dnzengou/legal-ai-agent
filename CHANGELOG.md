@@ -6,6 +6,33 @@ For the full architecture-level history with rationale, session lessons, and evo
 
 ---
 
+## [0.8.0] — 2026-11-26
+
+### Added
+
+- **In-page onboarding Steward** — 3-step dismissable companion widget on the landing page that walks first-time visitors through *try a sample → read the glass-box citations → copy the curl*. Advances automatically as the user interacts; dismissal persists per-browser via `localStorage`. Reduced-motion and forced-colors honored, mobile-responsive.
+- **One-click deliverables** on the demo result panel:
+  - *Copy report as Markdown* — formatted first-pass review ready to paste into email/docs.
+  - *Copy curl command* — ready-to-run API call against the live endpoint, pre-filled with the current sample's source text.
+- Clipboard fallback (`document.execCommand`) for older browsers; `aria-live` status pill confirms the copy.
+
+### Changed
+
+- `api/app.py` — `VERSION` 0.7.5 → 0.8.0.
+- `site/index.html` — `softwareVersion` schema bumped to 0.8.0.
+- `BLUEPRINT.md` — v0.8.0 changelog entry + status description.
+
+### Removed
+
+- Nothing. Pure additive UX polish, no backend surface change.
+
+### Notes
+
+- Reduces first-time commercial friction from "how do I use this?" to "paste and go" — the Markdown export is specifically the artifact non-technical buyers (lawyers, ops) want to forward.
+- 72 tests still green. No new deps.
+
+---
+
 ## [0.7.5] — 2026-11-14
 
 ### Added

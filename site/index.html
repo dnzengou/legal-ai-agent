@@ -76,7 +76,7 @@
         "softwareRequirements": "Anthropic API key (BYO)",
         "image": "https://legal-ai-agent.netlify.app/og-image.png",
         "license": "https://spdx.org/licenses/MIT.html",
-        "softwareVersion": "0.7.4",
+        "softwareVersion": "0.8.0",
         "releaseNotes": "https://github.com/dnzengou/legal-ai-agent/blob/main/BLUEPRINT.md#changelog",
         "downloadUrl": "https://github.com/dnzengou/legal-ai-agent",
         "installUrl": "https://github.com/dnzengou/legal-ai-agent#quickstart",
@@ -284,6 +284,12 @@
         </div>
       </div>
 
+      <div class="result-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="copy-md">Copy report as Markdown</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="copy-curl">Copy curl command</button>
+        <span id="copy-status" class="copy-status" role="status" aria-live="polite"></span>
+      </div>
+
       <details class="raw-json">
         <summary>View raw JSON response</summary>
         <pre class="code"><code id="demo-json-body"></code></pre>
@@ -291,6 +297,16 @@
 
       <p class="disclaimer">Illustrative output. Not legal advice — always confirm with a licensed attorney. The live API computes safety score server-side from the model's findings.</p>
     </section>
+
+    <aside id="steward" class="steward" role="complementary" aria-label="Onboarding guide" hidden>
+      <button type="button" class="steward-close" id="steward-close" aria-label="Dismiss guide">×</button>
+      <p class="steward-eyebrow">Steward · <span id="steward-step">1</span>/3</p>
+      <p id="steward-body" class="steward-body">Welcome. Paste a document in the box above, or tap <em>Try a sample</em> to see a full review.</p>
+      <div class="steward-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="steward-skip">Skip</button>
+        <button type="button" class="btn btn-primary btn-sm" id="steward-next">Got it</button>
+      </div>
+    </aside>
 
     <section class="learn-more">
       <details>
@@ -689,6 +705,127 @@ curl -X POST https://api.legal-ai-agent.fly.dev/review \
           }
         }
       });
+
+      // ---------- Copy report as Markdown / curl ----------
+      function flash(msg) {
+        var el = $("copy-status");
+        el.textContent = msg;
+        el.classList.remove("is-fading");
+        setTimeout(function () { el.classList.add("is-fading"); }, 1600);
+        setTimeout(function () { el.textContent = ""; el.classList.remove("is-fading"); }, 2200);
+      }
+      function clip(text, msg) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { flash(msg); },
+            function () { fallbackClip(text, msg); });
+        } else { fallbackClip(text, msg); }
+      }
+      function fallbackClip(text, msg) {
+        var ta = document.createElement("textarea");
+        ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); flash(msg); } catch (e) { flash("Copy failed"); }
+        document.body.removeChild(ta);
+      }
+      function currentKey() {
+        // Figure out which sample is live from the summary text.
+        var sum = $("demo-summary").textContent;
+        for (var k in SAMPLES) if (SAMPLES[k].summary === sum) return k;
+        return null;
+      }
+      function renderMarkdown(key) {
+        var d = SAMPLES[key], s = score(d.risks), g = grade(s);
+        var all = d.risks.concat(d.compliance);
+        var conf = anchorAndScore(all, d.source || "");
+        var lines = [];
+        lines.push("# Legal AI Agent — First-pass review");
+        lines.push("");
+        lines.push("**Safety score:** " + s + "/100 · **Grade:** " + g);
+        lines.push("**Overall confidence:** " + conf.overall + "/100 (" + conf.level + ")");
+        lines.push("");
+        lines.push("**Summary.** " + d.summary);
+        lines.push("");
+        if (d.parties && d.parties.length) {
+          lines.push("**Parties:** " + d.parties.join(" · "));
+          lines.push("");
+        }
+        lines.push("## " + (d.issuesLabel || "Risks identified"));
+        d.risks.forEach(function (r) {
+          lines.push("- **[" + r.severity.toUpperCase() + "] " + r.category.replace(/_/g, " ") + "** — " + r.description);
+          if (r.quote && r.__anchored) lines.push("  > " + r.quote);
+        });
+        lines.push("");
+        lines.push("## Frameworks touched");
+        d.compliance.forEach(function (c) {
+          lines.push("- **" + c.framework + "** — " + c.status.replace(/_/g, " ") + (c.note ? ": " + c.note : ""));
+        });
+        lines.push("");
+        lines.push("## Recommended next steps");
+        d.recommendations.forEach(function (rec) { lines.push("- " + rec); });
+        lines.push("");
+        lines.push("---");
+        lines.push("_Illustrative output from legal-ai-agent demo. Not legal advice._");
+        return lines.join("\n");
+      }
+      $("copy-md").addEventListener("click", function () {
+        var k = currentKey(); if (!k) return;
+        clip(renderMarkdown(k), "Markdown copied");
+      });
+      $("copy-curl").addEventListener("click", function () {
+        var k = currentKey(); if (!k) return;
+        var d = SAMPLES[k];
+        var body = JSON.stringify({ contract_text: d.source || d.promptText });
+        var cmd =
+          'curl -X POST https://api.legal-ai-agent.fly.dev/review \\\n' +
+          '  -H "X-API-Key: $KEY" \\\n' +
+          '  -H "Content-Type: application/json" \\\n' +
+          "  -d '" + body.replace(/'/g, "'\\''") + "'";
+        clip(cmd, "curl copied");
+      });
+
+      // ---------- Steward: three-step onboarding companion ----------
+      // Minimal, dismissable, no deps. Dismissal persists per-browser via localStorage.
+      var STEWARD_KEY = "lai-steward-v1";
+      var STEWARD_STEPS = [
+        { body: "Welcome. Paste a document in the box above, or tap <em>Try a sample</em> to see a full review." },
+        { body: "Every finding has a <em>verbatim citation</em>. The server anchors it to the source — fabricated quotes are auto-downgraded." },
+        { body: "Ready to use it for real? Tap <em>Copy curl command</em> below any result, or grab the <a href=\"https://github.com/dnzengou/legal-ai-agent#quickstart\" rel=\"noopener\">Python client</a>." }
+      ];
+      var stewardEl = $("steward"), stewardBody = $("steward-body"), stewardStep = $("steward-step"), stewardNext = $("steward-next");
+      var stewardIdx = 0;
+      function stewardShow() {
+        stewardBody.innerHTML = STEWARD_STEPS[stewardIdx].body;
+        stewardStep.textContent = (stewardIdx + 1);
+        stewardNext.textContent = (stewardIdx === STEWARD_STEPS.length - 1) ? "Done" : "Next";
+        stewardEl.hidden = false;
+      }
+      function stewardDismiss() {
+        stewardEl.hidden = true;
+        try { localStorage.setItem(STEWARD_KEY, "dismissed"); } catch (e) {}
+      }
+      $("steward-close").addEventListener("click", stewardDismiss);
+      $("steward-skip").addEventListener("click", stewardDismiss);
+      stewardNext.addEventListener("click", function () {
+        stewardIdx++;
+        if (stewardIdx >= STEWARD_STEPS.length) return stewardDismiss();
+        stewardShow();
+      });
+      // Advance to step 2 on first demo render; step 3 when the user copies.
+      var origRender = render;
+      render = function (k) {
+        origRender(k);
+        if (!stewardEl.hidden && stewardIdx === 0) { stewardIdx = 1; stewardShow(); }
+      };
+      ["copy-md", "copy-curl"].forEach(function (id) {
+        $(id).addEventListener("click", function () {
+          if (!stewardEl.hidden && stewardIdx < 2) { stewardIdx = 2; stewardShow(); }
+        });
+      });
+      try {
+        if (localStorage.getItem(STEWARD_KEY) !== "dismissed") {
+          setTimeout(stewardShow, 600);
+        }
+      } catch (e) { setTimeout(stewardShow, 600); }
 
       window.__demo = { pick: pick, runFromPrompt: runFromPrompt, runRandom: runRandom };
     })();
